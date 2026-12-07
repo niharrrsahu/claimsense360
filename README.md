@@ -77,8 +77,14 @@ JWT_SECRET_KEY=your_secure_random_jwt_secret_key_here
 DATABASE_URL=sqlite:///./claimsense360.db
 FRONTEND_ORIGIN=http://localhost:3000,http://127.0.0.1:3000,https://claimsense360.vercel.app
 GEMINI_API_KEY=your_google_gemini_api_key
+GEMINI_MODEL=gemini-3.8-flash            # optional override
 ANTHROPIC_API_KEY=your_anthropic_api_key_optional
+ANTHROPIC_MODEL=claude-opus-5-5          # optional override
 ```
+
+`JWT_SECRET_KEY` is required in production (the server refuses to start on Render without it).
+
+**Demo accounts** (seeded automatically, password `password123`): `admin@claimsense.ai`, `adjuster@claimsense.ai`, `customer@claimsense.ai`.
 
 ---
 
@@ -127,6 +133,10 @@ python -m pytest tests/
 
 ## 🚢 Deployment
 
-- **Frontend**: Deployable on **Vercel** via Next.js standard edge runtime.
-- **Backend**: Containerized via `backend/Dockerfile` and deployable on **Railway** / **Render** / **AWS ECS**.
+- **Frontend**: Vercel (auto-deploys on push to `main`).
+- **Backend**: Render free plan via the `render.yaml` blueprint: Render dashboard → **New → Blueprint** → this repo → enter `GEMINI_API_KEY` (optional). It builds the light `requirements-render.txt` (no torch, so it fits in 512 MB; the damage-photo model degrades gracefully), trains the ML models, seeds the demo accounts and serves `https://claimsense360-api.onrender.com`. `JWT_SECRET_KEY` is generated for you.
+  - The frontend uses that URL by default. To use a different backend, set `NEXT_PUBLIC_API_URL` in Vercel.
+  - Free Render services sleep after ~15 min idle; the first request takes ~30–60 s. Login and the copilot wait up to 25 s and then fall back to demo mode.
+  - The free plan's disk is temporary: user sign-ups and submitted claims reset on each redeploy. Set `DATABASE_URL` to a Postgres database to keep them.
+- **Docker**: `backend/Dockerfile` (full ML stack incl. YOLOv8) for any container host.
 - **Database**: SQLite for development, PostgreSQL for production.

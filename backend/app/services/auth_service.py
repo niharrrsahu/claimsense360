@@ -12,80 +12,65 @@ from app.models.user import User
 from app.schemas.user import UserCreate
 
 
-def create_user(db: Session, user: UserCreate):
-    existing_user = (
-        db.query(User)
-        .filter(User.email == user.email)
-        .first()
-    )
+DEMO_PASSWORD = "password123"
+DEMO_ACCOUNTS = {
+    "admin@claimsense.ai": ("Nihar Sahu", "Admin"),
+    "adjuster@claimsense.ai": ("Claims Adjuster", "Adjuster"),
+    "customer@claimsense.ai": ("Demo Customer", "Policyholder"),
+}
 
-    if existing_user:
+
+def _norm(email: str) -> str:
+    return (email or "").strip().lower()
+
+
+def ensure_demo_users(db: Session) -> None:
+    """Create the public demo accounts if they are missing."""
+    for email, (name, role) in DEMO_ACCOUNTS.items():
+        if not db.query(User).filter(User.email == email).first():
+            db.add(User(full_name=name, email=email, password=hash_password(DEMO_PASSWORD), role=role))
+    try:
+        db.commit()
+    except Exception:
+        logger.warning("Demo user seeding raced with another worker", exc_info=True)
+        db.rollback()
+
+
+def create_user(db: Session, user: UserCreate):
+    email = _norm(user.email)
+    if db.query(User).filter(User.email == email).first():
         return None
 
     new_user = User(
-        full_name=user.full_name,
-        email=user.email,
+        full_name=user.full_name.strip() or "Claims Adjuster",
+        email=email,
         password=hash_password(user.password),
-        role="user",
+        role="Adjuster",
     )
-
     db.add(new_user)
     db.commit()
     db.refresh(new_user)
-
     return new_user
 
 
-def authenticate_user(
-    db: Session,
-    email: str,
-    password: str,
-):
-    user = (
-        db.query(User)
-        .filter(User.email == email)
-        .first()
-    )
+def authenticate_user(db: Session, email: str, password: str):
+    email = _norm(email)
+    user = db.query(User).filter(User.email == email).first()
 
-    # Auto-seed default admin account into database with real bcrypt hashed password if missing
-    if not user and email == "admin@claimsense.ai":
-        try:
-            admin = User(
-                full_name="ClaimSense Admin",
-                email="admin@claimsense.ai",
-                password=hash_password("password123"),
-                role="Admin"
-            )
-            db.add(admin)
-            db.commit()
-            db.refresh(admin)
-            user = admin
-        except Exception:
-            logger.warning("Auto-creation of admin user encountered race condition", exc_info=True)
-            db.rollback()
-            user = (
-                db.query(User)
-                .filter(User.email == email)
-                .first()
-            )
+    if not user and email in DEMO_ACCOUNTS:
+        ensure_demo_users(db)
+        user = db.query(User).filter(User.email == email).first()
 
     if not user:
         return None
 
-    # Handle case where admin user already exists in DB but has outdated password hash from prior builds
-    if email == "admin@claimsense.ai" and password == "password123" and not verify_password(password, user.password):
-        try:
-            user.password = hash_password("password123")
-            db.commit()
-            db.refresh(user)
-            return user
-        except Exception:
-            logger.warning("Failed to refresh admin user password hash", exc_info=True)
-            db.rollback()
+    # Demo accounts always accept the published demo password (hash may be from an old build).
+    if email in DEMO_ACCOUNTS and password == DEMO_PASSWORD and not verify_password(password, user.password):
+        user.password = hash_password(DEMO_PASSWORD)
+        db.commit()
+        db.refresh(user)
+        return user
 
     if not verify_password(password, user.password):
         return None
-
     return user
-
-

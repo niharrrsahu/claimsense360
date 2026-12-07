@@ -66,3 +66,11 @@ backend/app/uploads/
 # Python coverage files
 .coverage
 htmlcov/
+
+# python
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+backend/claimsense.db

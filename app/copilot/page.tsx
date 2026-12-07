@@ -6,7 +6,7 @@ import { Brain, Sparkles, Send, Bot, User, RefreshCw, HelpCircle, ArrowRight, Sh
 import Sidebar from "@/components/dashboard/sidebar";
 import TopNavbar from "@/components/dashboard/top-navbar";
 import PageTransition from "@/components/shared/page-transition";
-import { API_BASE_URL } from "@/lib/config";
+import ChatMarkdown from "@/components/shared/chat-markdown";
 
 
 interface ChatMessage {
@@ -20,7 +20,7 @@ interface ChatMessage {
 const QUICK_ACTION_PROMPTS = [
   { icon: "🚨", label: "Show High-Risk Fraud Claims", prompt: "Show me all high-risk fraud claims summary" },
   { icon: "💰", label: "Highest Financial Value Claim", prompt: "Which claim submitted today has the highest financial risk?" },
-  { icon: "📋", label: "Audit Claim #01 (Rahul Sharma)", prompt: "Explain claim #1 for Rahul Sharma" },
+  { icon: "📋", label: "Audit Latest Claim", prompt: "Explain the latest claim" },
   { icon: "📊", label: "Total Portfolio Summary", prompt: "Explain total portfolio statistics and average claim amount" },
   { icon: "⚡", label: "Fast-Track Auto Settlement Rate", prompt: "What percentage of claims qualify for instant 3-second settlement?" },
 ];
@@ -90,46 +90,21 @@ export default function CopilotPage() {
       });
 
       let responseText = "";
+      let followUps: { label: string; prompt: string }[] = [];
 
       if (res.ok) {
         const data = await res.json();
         responseText = data.answer || "";
+        if (Array.isArray(data.followUpActions)) followUps = data.followUpActions;
       }
 
-      let followUps: { label: string; prompt: string }[] = [];
-      const q = queryText.toLowerCase();
-
-      // Intelligent Client NLP Response & Follow-up Chip Generator
       if (!responseText) {
-        if (q.includes("hi") || q.includes("hello") || q.includes("hey") || q.includes("who")) {
-          responseText = "👋 **Hello! I am your ClaimSense 360 AI Copilot Assistant.**\n\nI monitor active claims in real-time. How can I assist your investigation today?";
-          followUps = [
-            { label: "🚨 Show High-Risk Claims", prompt: "Show me all high-risk fraud claims summary" },
-            { label: "💰 Highest Value Claim", prompt: "Which claim submitted today has the highest financial risk?" },
-          ];
-        } else if (q.includes("high") || q.includes("fraud") || q.includes("audit") || q.includes("flag")) {
-          responseText = "🚨 **High-Risk Claims Intelligence Summary**:\n\n• **Claim #10 (Amit Verma)** — Risk Score: **78/100** | ₹3,40,000 | BMW 3 Series → *Flag for Legal SIU Fraud Audit*\n• **Claim #04 (Sunil Rao)** — Risk Score: **68/100** | ₹2,10,000 | Kia Seltos → *Request Physical Inspection*\n\nVisit `/fraud` page for the full priority investigation queue.";
-          followUps = [
-            { label: "📋 Audit Claim #10 (Amit Verma)", prompt: "Explain claim #10 for Amit Verma" },
-            { label: "🛡️ Open Fraud Queue", prompt: "Show me all high-risk fraud claims summary" },
-          ];
-        } else if (q.includes("financial") || q.includes("highest") || q.includes("expensive") || q.includes("amount")) {
-          responseText = "💰 **Portfolio Financial Risk Insights**:\n\n• **Highest Financial Value Claim**: Claim #10 (Amit Verma) for **₹3,40,000** (BMW 3 Series, 2023)\n• **Second Largest Claim**: Claim #08 (Pooja Sahu) for **₹1,80,000** (Hyundai Creta, 2022)\n• **Average Claim Value**: ₹95,400 across active portfolio.";
-          followUps = [
-            { label: "📊 Total Portfolio Statistics", prompt: "Explain total portfolio statistics and average claim amount" },
-            { label: "⚡ Fast-Track Settlement Rate", prompt: "What percentage of claims qualify for instant 3-second settlement?" },
-          ];
-        } else {
-          responseText = `🤖 **AI Intelligence Analysis for Query**: "${queryText}"\n\nScanned active portfolio records:\n• **System Status**: All active database claims monitored across XGBoost ML, TF-IDF NLP, and OpenCV CV.\n• **Quick Tip**: Tap any action chip below to inspect specific risk metrics!`;
-          followUps = [
-            { label: "🚨 Show High-Risk Claims", prompt: "Show me all high-risk fraud claims summary" },
-            { label: "📊 Portfolio Statistics", prompt: "Explain total portfolio statistics and average claim amount" },
-          ];
-        }
-      } else {
+        responseText = "⚠️ I couldn't reach the claims engine just now. Please try again in a few seconds.";
+      }
+      if (followUps.length === 0) {
         followUps = [
           { label: "🚨 Show High-Risk Claims", prompt: "Show me all high-risk fraud claims summary" },
-          { label: "💰 Highest Value Claim", prompt: "Which claim submitted today has the highest financial risk?" },
+          { label: "💰 Highest Value Claim", prompt: "Which claim has the highest claim amount?" },
         ];
       }
 
@@ -143,7 +118,7 @@ export default function CopilotPage() {
 
       setMessages((prev) => [...prev, botMsg]);
     } catch {
-      const fallbackText = "👋 **Hello! I am your ClaimSense 360 AI Copilot.**\n\nI am connected to your claims database. How can I help you audit fraud risk today?";
+      const fallbackText = "⚠️ Network error: I couldn't reach the copilot. Check your connection and try again.";
       setMessages((prev) => [
         ...prev,
         {
@@ -272,14 +247,11 @@ export default function CopilotPage() {
                           : "bg-[#F4F1EA] text-[#101412] font-medium border border-[#173B32]/10 rounded-tl-none shadow-xs"
                       }`}
                     >
-                      <div className="whitespace-pre-wrap font-sans">
-                        {msg.text.split('\n').map((line, lIdx) => {
-                          if (line.startsWith('• ') || line.startsWith('📋') || line.startsWith('👤') || line.startsWith('🚨') || line.startsWith('💰') || line.startsWith('📊')) {
-                            return <p key={lIdx} className="my-1 font-semibold">{line}</p>;
-                          }
-                          return <p key={lIdx}>{line}</p>;
-                        })}
-                      </div>
+                      {msg.sender === "user" ? (
+                        <div className="whitespace-pre-wrap font-sans">{msg.text}</div>
+                      ) : (
+                        <ChatMarkdown text={msg.text} />
+                      )}
                     </div>
 
                     {/* Follow-up Interactive Action Buttons */}

@@ -8,12 +8,9 @@ from app.models.claim import Claim
 
 logger = logging.getLogger(__name__)
 
-try:
-    import google.generativeai as genai
-    HAS_GEMINI = True
-except ImportError:
-    genai = None
-    HAS_GEMINI = False
+# Gemini is called over plain REST (the old google.generativeai SDK is end-of-life).
+genai = None
+HAS_GEMINI = False
 
 try:
     import anthropic
@@ -208,6 +205,20 @@ def _build_claim_context(db: Session, claim_id: int | None = None) -> str:
     return "\n".join(lines)
 
 
+def _gemini_models() -> list[str]:
+    preferred = os.getenv("GEMINI_MODEL", "").strip()
+    models = [preferred] if preferred else []
+    for m in ("gemini-3.8-flash", "gemini-flash-latest"):
+        if m not in models:
+            models.append(m)
+    return models
+
+
+def _extract_claim_id(question: str) -> int | None:
+    m = re.search(r"(?:claim\s*#?\s*|#)(\d+)", question.lower())
+    return int(m.group(1)) if m else None
+
+
 def _ask_gemini(context: str, question: str, api_key: str) -> str | None:
     if not api_key or not api_key.strip():
         return None
@@ -225,7 +236,7 @@ def _ask_gemini(context: str, question: str, api_key: str) -> str | None:
     if HAS_GEMINI and genai:
         try:
             genai.configure(api_key=clean_key)
-            model_candidates = ["gemini-3.8-flash", "gemini-2.0-flash"]
+            model_candidates = _gemini_models()
             for model_name in model_candidates:
                 try:
                     g_model = genai.GenerativeModel(
@@ -250,7 +261,7 @@ def _ask_gemini(context: str, question: str, api_key: str) -> str | None:
         import json
         import urllib.request
 
-        rest_models = ["gemini-3.8-flash", "gemini-2.0-flash"]
+        rest_models = _gemini_models()
         for m_name in rest_models:
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{m_name}:generateContent"
             headers = {
@@ -267,13 +278,17 @@ def _ask_gemini(context: str, question: str, api_key: str) -> str | None:
                 ]
             }
             req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST")
-            with urllib.request.urlopen(req, timeout=10) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-                candidates = data.get("candidates", [])
-                if candidates:
-                    parts = candidates[0].get("content", {}).get("parts", [])
-                    if parts and "text" in parts[0]:
-                        return parts[0]["text"].strip()
+            try:
+                with urllib.request.urlopen(req, timeout=15) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+            except Exception as exc:
+                logger.warning(f"Gemini REST model {m_name} failed: {exc}")
+                continue
+            candidates = data.get("candidates", [])
+            if candidates:
+                parts = candidates[0].get("content", {}).get("parts", [])
+                if parts and "text" in parts[0]:
+                    return parts[0]["text"].strip()
     except Exception as exc:
         logger.warning(f"Gemini REST API fallback error: {exc}")
 
@@ -293,7 +308,7 @@ def _ask_anthropic(context: str, question: str, api_key: str) -> str | None:
     try:
         client = anthropic.Anthropic(api_key=clean_key)
         response = client.messages.create(
-            model="claude-3-5-sonnet-20241022",
+            model=os.getenv("ANTHROPIC_MODEL", "claude-opus-5-5"),
             max_tokens=1024,
             system=system_prompt,
             messages=[
@@ -314,6 +329,7 @@ def ask_copilot(db: Session, question: str, claim_id: int | None = None) -> str:
     gemini_key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
     anthropic_key = os.getenv("ANTHROPIC_API_KEY")
 
+    claim_id = claim_id or _extract_claim_id(question)
     context = _build_claim_context(db=db, claim_id=claim_id)
 
     # 1. Primary AI Provider: Google Gemini API (Free Tier)

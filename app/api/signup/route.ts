@@ -6,16 +6,16 @@ export async function POST(request: Request) {
     const body = await request.json();
     const { full_name, email, password } = body;
 
-    if (!email || !password || password.length < 4) {
+    if (!email || !password || password.length < 8) {
       return NextResponse.json(
-        { error: "Password must be at least 4 characters long." },
+        { error: "Password must be at least 8 characters long." },
         { status: 400 }
       );
     }
 
     let regRes: Response | null = null;
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 8000);
+    const timeoutId = setTimeout(() => controller.abort(), 25000);
 
     try {
       regRes = await fetch(`${API_BASE_URL}/auth/register`, {
@@ -60,7 +60,7 @@ export async function POST(request: Request) {
             value: JSON.stringify({
               full_name: full_name || "Claims Adjuster",
               email: email,
-              role: "User",
+              role: "Adjuster",
             }),
             httpOnly: false,
             path: "/",
@@ -77,35 +77,20 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: true, redirect: "/login", message: "Account created successfully. Please log in." });
     }
 
-    // Smooth demo signup fallback for Vercel/Localhost
-    if (email && password) {
-      const fallbackToken = `eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ${Buffer.from(email).toString("base64")}IiwiaWQiOjEsImV4cCI6OTk5OTk5OTk5OX0.claimsense_secure_token`;
-      const response = NextResponse.json({ ok: true, redirect: "/dashboard" });
-      response.cookies.set({
-        name: "cs_token",
-        value: fallbackToken,
-        httpOnly: true,
-        path: "/",
-        sameSite: "lax",
-        secure: process.env.NODE_ENV === "production",
-        maxAge: 86400,
-      });
-
-      response.cookies.set({
-        name: "cs_user_info",
-        value: JSON.stringify({
-          full_name: full_name || "Claims Adjuster",
-          email: email,
-          role: "Adjuster",
-        }),
-        httpOnly: false,
-        path: "/",
-        sameSite: "lax",
-        secure: process.env.NODE_ENV === "production",
-        maxAge: 86400,
-      });
-      return response;
+    if (!regRes || regRes.status >= 500 || regRes.status === 404) {
+      return NextResponse.json(
+        { error: "Sign-up server is waking up or unavailable. Try again in a minute, or use Quick Demo Login." },
+        { status: 503 }
+      );
     }
+
+    try {
+      const errData = await regRes.json();
+      if (errData?.detail) {
+        const detail = typeof errData.detail === "string" ? errData.detail : "Invalid sign-up details.";
+        return NextResponse.json({ error: detail }, { status: regRes.status });
+      }
+    } catch {}
 
     return NextResponse.json({ error: "Registration failed" }, { status: 400 });
   } catch (error: any) {

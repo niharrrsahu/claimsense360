@@ -1,22 +1,15 @@
 import type { NextConfig } from "next";
-
-const backendUrl =
-  process.env.NEXT_PUBLIC_API_URL ||
-  process.env.API_URL ||
-  (process.env.NODE_ENV === "production"
-    ? "https://claimsense360-production.up.railway.app"
-    : "http://localhost:8000");
+import { API_BASE_URL } from "./lib/config";
 
 const nextConfig: NextConfig = {
   async rewrites() {
     return [
       {
         source: "/uploads/:path*",
-        destination: `${backendUrl}/uploads/:path*`,
+        destination: `${API_BASE_URL}/uploads/:path*`,
       },
     ];
   },
 };
 
 export default nextConfig;
-

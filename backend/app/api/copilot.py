@@ -1,7 +1,8 @@
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from app.core.auth import get_current_user
 from app.database.session import get_db
 from app.services.copilot_service import ask_copilot
 
@@ -11,7 +12,7 @@ router = APIRouter(
 )
 
 class CopilotRequest(BaseModel):
-    question: str
+    question: str = Field(min_length=1, max_length=2000)
     claim_id: int | None = None
 
 class CopilotResponse(BaseModel):
@@ -21,6 +22,7 @@ class CopilotResponse(BaseModel):
 def ask_copilot_endpoint(
     req: CopilotRequest,
     db: Session = Depends(get_db),
+    _user=Depends(get_current_user),
 ):
     try:
         ans = ask_copilot(db=db, question=req.question, claim_id=req.claim_id)
@@ -28,5 +30,5 @@ def ask_copilot_endpoint(
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"AI Copilot request failed: {exc}"
+            detail="AI Copilot request failed",
         )
