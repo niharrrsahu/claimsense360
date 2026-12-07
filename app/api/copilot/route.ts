@@ -163,6 +163,13 @@ export async function POST(request: Request) {
     return NextResponse.json({ answer: "Please type a question." }, { status: 400 });
   }
 
+  // 0. Gemini key set on Vercel: AI answer grounded in the same claims the dashboard shows (daily-capped).
+  if (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY) {
+    const claims = (await getClaimsHistory(50).catch(() => [])) as Claim[];
+    const llm = claims.length ? await askGemini(question, claims) : null;
+    if (llm) return NextResponse.json({ answer: llm, followUpActions: followUpsFor(claims), source: "gemini" });
+  }
+
   // 1. Backend copilot: grounded in the live claims database (+ Gemini/Claude there).
   const token = (await cookies()).get("cs_token")?.value;
   try {
