@@ -219,8 +219,25 @@ def _extract_claim_id(question: str) -> int | None:
     return int(m.group(1)) if m else None
 
 
+_AI_USE = {"day": "", "n": 0}
+
+
+def _ai_budget_ok() -> bool:
+    """Hard daily cap on paid-model calls (AI_DAILY_LIMIT, default 100) so a key can never run up a bill.
+    Past the cap the copilot answers from the built-in rules engine instead."""
+    import datetime
+    today = datetime.date.today().isoformat()
+    if _AI_USE["day"] != today:
+        _AI_USE["day"], _AI_USE["n"] = today, 0
+    limit = int(os.getenv("AI_DAILY_LIMIT", "100") or 0)
+    if _AI_USE["n"] >= limit:
+        return False
+    _AI_USE["n"] += 1
+    return True
+
+
 def _ask_gemini(context: str, question: str, api_key: str) -> str | None:
-    if not api_key or not api_key.strip():
+    if not api_key or not api_key.strip() or not _ai_budget_ok():
         return None
 
     clean_key = api_key.strip()
@@ -275,7 +292,8 @@ def _ask_gemini(context: str, question: str, api_key: str) -> str | None:
                             {"text": f"System Instruction: {system_prompt}\n\nDatabase Context:\n{context}\n\nUser Question: {question}"}
                         ]
                     }
-                ]
+                ],
+                "generationConfig": {"maxOutputTokens": 700},
             }
             req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST")
             try:
@@ -296,7 +314,7 @@ def _ask_gemini(context: str, question: str, api_key: str) -> str | None:
 
 
 def _ask_anthropic(context: str, question: str, api_key: str) -> str | None:
-    if not HAS_ANTHROPIC or not api_key or not api_key.strip():
+    if not HAS_ANTHROPIC or not api_key or not api_key.strip() or not _ai_budget_ok():
         return None
 
     clean_key = api_key.strip()
@@ -309,7 +327,7 @@ def _ask_anthropic(context: str, question: str, api_key: str) -> str | None:
         client = anthropic.Anthropic(api_key=clean_key)
         response = client.messages.create(
             model=os.getenv("ANTHROPIC_MODEL", "claude-opus-5-5"),
-            max_tokens=1024,
+            max_tokens=700,
             system=system_prompt,
             messages=[
                 {

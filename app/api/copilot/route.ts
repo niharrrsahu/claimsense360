@@ -98,9 +98,19 @@ function groundedAnswer(question: string, claims: Claim[]): string {
   ].join("\n");
 }
 
+// Hard daily cap on paid AI calls per server instance (AI_DAILY_LIMIT, default 100): a key can never run up a bill.
+const AI_USE = { day: "", n: 0 };
+function aiBudgetOk(): boolean {
+  const today = new Date().toISOString().slice(0, 10);
+  if (AI_USE.day !== today) { AI_USE.day = today; AI_USE.n = 0; }
+  if (AI_USE.n >= Number(process.env.AI_DAILY_LIMIT || 100)) return false;
+  AI_USE.n += 1;
+  return true;
+}
+
 async function askGemini(question: string, claims: Claim[]): Promise<string | null> {
   const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
-  if (!apiKey) return null;
+  if (!apiKey || !aiBudgetOk()) return null;
   const context = claims
     .slice(0, 40)
     .map(
@@ -126,6 +136,7 @@ async function askGemini(question: string, claims: Claim[]): Promise<string | nu
             ],
           },
           contents: [{ role: "user", parts: [{ text: `CLAIMS DATA:\n${context}\n\nQUESTION: ${question}` }] }],
+          generationConfig: { maxOutputTokens: 700 },
         }),
         signal: AbortSignal.timeout(15000),
       });
