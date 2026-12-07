@@ -54,3 +54,15 @@ def test_extract_claim_id():
     assert _extract_claim_id("Explain claim #11") == 11
     assert _extract_claim_id("details of #7") == 7
     assert _extract_claim_id("hello") is None
+
+
+def test_owner_account_from_env(db_session, monkeypatch):
+    monkeypatch.setenv("OWNER_EMAIL", "Owner@Example.com")
+    monkeypatch.setenv("OWNER_PASSWORD", "s3cret-pass")
+    ensure_demo_users(db_session)
+    u = authenticate_user(db_session, "owner@example.com", "s3cret-pass")
+    assert u is not None and u.role == "Admin"
+    monkeypatch.setenv("OWNER_PASSWORD", "new-pass-123")
+    ensure_demo_users(db_session)
+    assert authenticate_user(db_session, "owner@example.com", "s3cret-pass") is None
+    assert authenticate_user(db_session, "owner@example.com", "new-pass-123") is not None

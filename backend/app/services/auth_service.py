@@ -25,10 +25,21 @@ def _norm(email: str) -> str:
 
 
 def ensure_demo_users(db: Session) -> None:
-    """Create the public demo accounts if they are missing."""
+    """Create the public demo accounts if they are missing, plus the owner's own account from
+    OWNER_EMAIL / OWNER_PASSWORD (set in the host's environment, never in code). The owner account
+    is re-created on every start, so it survives redeploys on hosts with a temporary disk."""
+    import os
     for email, (name, role) in DEMO_ACCOUNTS.items():
         if not db.query(User).filter(User.email == email).first():
             db.add(User(full_name=name, email=email, password=hash_password(DEMO_PASSWORD), role=role))
+    owner, pw = _norm(os.getenv("OWNER_EMAIL", "")), os.getenv("OWNER_PASSWORD", "")
+    if owner and "@" in owner and len(pw) >= 8:
+        u = db.query(User).filter(User.email == owner).first()
+        if not u:
+            db.add(User(full_name=os.getenv("OWNER_NAME", "Nihar Sahu"), email=owner,
+                        password=hash_password(pw), role="Admin"))
+        elif not verify_password(pw, u.password):
+            u.password = hash_password(pw)          # password changed in the environment
     try:
         db.commit()
     except Exception:

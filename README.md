@@ -86,6 +86,8 @@ ANTHROPIC_MODEL=claude-opus-5-5          # optional override
 
 **Demo accounts** (seeded automatically, password `password123`): `admin@claimsense.ai`, `adjuster@claimsense.ai`, `customer@claimsense.ai`.
 
+**Your own login that survives redeploys:** set `OWNER_EMAIL` and `OWNER_PASSWORD` (8+ characters, optional `OWNER_NAME`) in the backend host's environment. The account is re-created (as Admin) on every start; changing `OWNER_PASSWORD` changes the password.
+
 ---
 
 ## 🚀 Local Development Setup
